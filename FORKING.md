@@ -1,6 +1,6 @@
 # Forking notes: pi-subagents model-concurrency fork
 
-This fork lives at `github.com/Lknechtli/pi-subagents`, branch `model-concurrency`,
+This fork lives at `github.com/Lknechtli/pi-subagents`, branch `feat/model-concurrency`,
 based on upstream tag `v0.90.0`. Upstream is `github.com/nicobailon/pi-subagents`
 (remote name: `upstream`).
 
@@ -35,7 +35,7 @@ Files the fork touches (all under `src/`):
 ## Pulling in upstream
 
 1. `git fetch upstream --tags`
-2. `git checkout model-concurrency && git merge v0.X.Y` (or rebase the branch onto the tag).
+2. `git checkout feat/model-concurrency && git merge v0.X.Y` (or rebase the branch onto the tag).
 3. Resolve conflicts. The gate module is additive; conflicts concentrate in the
    eight files listed above. Re-apply the same edits against the new code.
 4. `npm install`
