@@ -14,7 +14,7 @@ import { validateDisabledFeatures } from "../shared/disabled-features.ts";
 
 // Explicit route identity, worktree, checkpoint, and tool-surface policies must not be silently
 // discarded and replaced by the built-in defaults after validation fails.
-const FAIL_CLOSED_CONFIG_KEYS = ["worktreeProvider", "worktreeBranchPrefix", "modelResponseAliases", "modelExclusions", "checkpointBeforeDeadlineMs", "disabledFeatures", "scheduledRuns", "toolActivation", "authorityPolicy", "permissions", "toolBudget", "runnerLaunchers", "globalConcurrencyLimit"];
+const FAIL_CLOSED_CONFIG_KEYS = ["worktreeProvider", "worktreeBranchPrefix", "modelResponseAliases", "modelExclusions", "checkpointBeforeDeadlineMs", "disabledFeatures", "scheduledRuns", "toolActivation", "authorityPolicy", "permissions", "toolBudget", "runnerLaunchers", "globalConcurrencyLimit", "serializedProviders", "parallelModels"];
 
 const ARTIFACT_DIR_PREFERENCES = new Set<ArtifactDirPreference>(["project", "session", "temp"]);
 const FLEET_KEYBINDING_ACTION_SET = new Set<string>(FLEET_KEYBINDING_ACTIONS);
@@ -146,6 +146,15 @@ function validateMainWindowRendererConfig(value: unknown): void {
 	}
 }
 
+function validateModelPolicyList(value: unknown, label: string): void {
+	if (value === undefined) {
+		return;
+	}
+	if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string" || !entry.trim())) {
+		throw new Error(`${label} must be an array of non-empty strings`);
+	}
+}
+
 function validateConfig(config: Record<string, unknown>): void {
 	if (config.worktree !== undefined && typeof config.worktree !== "boolean") {
 		throw new Error("config.worktree must be a boolean");
@@ -187,6 +196,8 @@ function validateConfig(config: Record<string, unknown>): void {
 			|| config.globalConcurrencyLimit < 1)) {
 		throw new Error("config.globalConcurrencyLimit must be a positive integer");
 	}
+	validateModelPolicyList(config.serializedProviders, "config.serializedProviders");
+	validateModelPolicyList(config.parallelModels, "config.parallelModels");
 	if (config.resultScanLogging !== undefined && config.resultScanLogging !== "all" && config.resultScanLogging !== "activity" && config.resultScanLogging !== "off") {
 		throw new Error('config.resultScanLogging must be "all", "activity", or "off"');
 	}

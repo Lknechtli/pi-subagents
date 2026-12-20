@@ -263,6 +263,10 @@ interface AsyncChainParams {
 	toolTimeoutMsEnv?: string | undefined;
 	/** Global cap on simultaneously-running subagent tasks within the async run. */
 	globalConcurrencyLimit?: number;
+	/** Providers whose models dispatch one child at a time per model. Absent = pre-patch global gate. */
+	serializedProviders?: readonly string[];
+	/** Models that dispatch ungated even when their provider is serialized. */
+	parallelModels?: readonly string[];
 	capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
 	requiredExtensions?: RequiredChildExtensionSnapshot;
 	thinkingCeiling?: ThinkingLevel;
@@ -1692,6 +1696,8 @@ export function executeAsyncChain(
 				timeoutMs: params.timeoutMs,
 				deadlineAt,
 				globalConcurrencyLimit: params.globalConcurrencyLimit,
+				...(params.serializedProviders !== undefined ? { serializedProviders: params.serializedProviders } : {}),
+				...(params.parallelModels !== undefined ? { parallelModels: params.parallelModels } : {}),
 				runFanoutBudget,
 				workflowGraph,
 				...(params.parentWorkflowRunId ? { parentWorkflowRunId: params.parentWorkflowRunId } : {}),

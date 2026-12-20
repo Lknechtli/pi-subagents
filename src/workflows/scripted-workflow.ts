@@ -2,7 +2,8 @@ import { accessSync, constants, readFileSync, realpathSync, statSync } from "nod
 import { createRequire } from "node:module";
 import { dirname, resolve as resolvePath } from "node:path";
 import { createWorkflowScriptWorker } from "./workflow-script-worker.ts";
-import { DEFAULT_GLOBAL_CONCURRENCY_LIMIT, Semaphore } from "../runs/shared/parallel-utils.ts";
+import { DEFAULT_GLOBAL_CONCURRENCY_LIMIT } from "../runs/shared/parallel-utils.ts";
+import { createModelGate } from "../runs/shared/model-concurrency.ts";
 import { HOST_STEP_MAX_COUNT } from "../runs/shared/host-step-status.ts";
 import { describeGateAcceptanceConflict, parseGateInput } from "../runs/shared/acceptance.ts";
 import { REQUIRE_LAUNCHER_SHAPE_ERROR } from "../runs/shared/runner-launcher.ts";
@@ -196,8 +197,12 @@ export interface RunWorkflowScriptOptions {
 	signal?: AbortSignal;
 	/** Let an async workflow flush pure result assembly after reload once every child is terminal. */
 	continueAfterAbortWhenChildrenSettled?: (abortError: Error) => boolean;
-	/** Maximum children executing concurrently within this workflow. Defaults to 20. */
+	/** Per-lane concurrency cap for serialized-provider models; also the fallback global cap when serializedProviders is absent. Defaults to 20. */
 	globalConcurrencyLimit?: number;
+	/** Providers whose models dispatch one child at a time per model. Absent = pre-patch global gate. */
+	serializedProviders?: readonly string[];
+	/** Models that dispatch ungated even when their provider is serialized. */
+	parallelModels?: readonly string[];
 	admit?: (calls: Array<{ key: string; params: Record<string, unknown> }>, signal: AbortSignal) => void | Promise<void>;
 	launch: (key: string, params: Record<string, unknown>, signal: AbortSignal, admission: { admitted: boolean; batch: boolean }) => Promise<WorkflowScriptChildResult>;
 	resolveResume?: (reference: WorkflowReceiptResumeReference | string, signal: AbortSignal, index?: number) => string | WorkflowResolvedResumeReference | Promise<string | WorkflowResolvedResumeReference>;
@@ -1301,7 +1306,8 @@ export async function runWorkflowScript(options: RunWorkflowScriptOptions): Prom
 	if (options.globalConcurrencyLimit !== undefined && (!Number.isSafeInteger(options.globalConcurrencyLimit) || options.globalConcurrencyLimit < 1)) {
 		throw new WorkflowScriptError("workflow script global concurrency limit must be a positive integer.", emptyPartial(), "runtime");
 	}
-	const launchSemaphore = new Semaphore(options.globalConcurrencyLimit ?? DEFAULT_GLOBAL_CONCURRENCY_LIMIT);
+	// Per-model dispatch gate; see src/runs/shared/model-concurrency.ts.
+	const modelGate = createModelGate(options, DEFAULT_GLOBAL_CONCURRENCY_LIMIT);
 
 	if (options.processCwd !== undefined) {
 		let staleCwd = false;
@@ -1901,7 +1907,8 @@ export async function runWorkflowScript(options: RunWorkflowScriptOptions): Prom
 					}
 				}
 				const launchParams = resolvedResumeId ? { ...params, resume: resolvedResumeId } : params;
-				await launchSemaphore.acquire();
+				const launchGate = modelGate.semaphoreFor(launchParams?.model);
+				await launchGate?.acquire();
 				try {
 					if (settled || finishing || stoppedLaunches.has(key) || childSignal.aborted) {
 						const reason = childSignal.reason;
@@ -1917,7 +1924,7 @@ export async function runWorkflowScript(options: RunWorkflowScriptOptions): Prom
 					traceChanged();
 					return options.launch(key, autoResumeParams, childSignal, { admitted: true, batch: batch !== undefined });
 				} finally {
-					launchSemaphore.release();
+					launchGate?.release();
 				}
 			}, (error: unknown) => {
 				if (!childController.signal.aborted) throw error;

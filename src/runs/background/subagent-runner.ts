@@ -76,8 +76,8 @@ import {
 	aggregateParallelOutputs,
 	MAX_PARALLEL_CONCURRENCY,
 	DEFAULT_GLOBAL_CONCURRENCY_LIMIT,
-	Semaphore,
 } from "../shared/parallel-utils.ts";
+import { createModelGate } from "../shared/model-concurrency.ts";
 import { applyThinkingSuffix, projectLaunchResolvedChildExtensions, resolvePiLaunchToolPlan, supervisorChannelDir } from "../shared/child-tool-plan.ts";
 import { retainsChildCommand } from "../shared/child-commands.ts";
 import type { InheritedChildRuntime } from "../shared/child-launch.ts";
@@ -226,8 +226,12 @@ export interface SubagentRunConfig {
 	usageBudget?: UsageBudgetConfig;
 	revivalLease?: SessionLeaseRequest;
 	revivalLeaseToken?: string;
-	/** Global cap on simultaneously-running subagent tasks within this run. */
+	/** Per-lane concurrency cap for serialized-provider models; also the fallback global cap when serializedProviders is absent. */
 	globalConcurrencyLimit?: number;
+	/** Providers whose models dispatch one child at a time per model. Absent = pre-patch global gate. */
+	serializedProviders?: readonly string[];
+	/** Models that dispatch ungated even when their provider is serialized. */
+	parallelModels?: readonly string[];
 	/** The parent's config.waitTool.name, when not bg_wait; this process and its children use it. */
 	waitToolName?: string;
 	capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
@@ -1888,7 +1892,11 @@ export async function runSubagent(
 	const { id, steps, resultPath, cwd, placeholder, taskIndex, totalTasks, maxOutput, artifactsDir, artifactConfig } =
 		config;
 	if (config.waitToolName) setWaitToolName(config.waitToolName);
-	const globalSemaphore = new Semaphore(config.globalConcurrencyLimit ?? DEFAULT_GLOBAL_CONCURRENCY_LIMIT);
+	// Per-model dispatch gating: models on serialized providers get one lane
+	// per model, capped at the global concurrency limit. Models on every other
+	// provider, plus config.parallelModels entries, dispatch without a gate.
+	const modelGate = createModelGate(config, DEFAULT_GLOBAL_CONCURRENCY_LIMIT);
+	const globalSemaphore = (task: { model?: string } | undefined) => modelGate.semaphoreFor(task?.model);
 	let previousOutput = "";
 	const outputs: ChainOutputMap = {};
 	const results: StepResult[] = [];

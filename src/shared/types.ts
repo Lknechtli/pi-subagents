@@ -2837,6 +2837,10 @@ export interface ExtensionConfig {
 	capacity?: ActiveAsyncCapacityConfig;
 	/** Global cap on simultaneously-running subagent tasks within a single run. Defaults to 20. */
 	globalConcurrencyLimit?: number;
+	/** Providers whose models dispatch one child at a time per model. Absent = pre-patch global gate. */
+	serializedProviders?: readonly string[];
+	/** Models that dispatch ungated even when their provider is serialized. */
+	parallelModels?: readonly string[];
 	/**
 	 * Global default runtime deadline in milliseconds. It replaces the built-in
 	 * 30-minute backstop for single, parallel, and chain launches (foreground, plus

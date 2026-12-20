@@ -197,7 +197,7 @@ export async function mapConcurrent<T, R>(
 	items: T[],
 	limit: number,
 	fn: (item: T, i: number) => Promise<R>,
-	globalSemaphore?: Semaphore,
+	globalSemaphore?: Semaphore | ((item: T) => Semaphore | null | undefined),
 	/** Invoked after every worker has stopped, including workers outliving an early rejection. */
 	onSchedulingSettled?: () => void,
 ): Promise<R[]> {
@@ -219,12 +219,15 @@ export async function mapConcurrent<T, R>(
 				const i = next++;
 				if (!(i in items)) throw new Error(`Missing parallel item at index ${i}`);
 				const item = items[i] as T;
-				if (globalSemaphore) {
-					await globalSemaphore.acquire();
+				// globalSemaphore may be a single Semaphore or a resolver that picks one per item
+				// (used for per-model lanes); a null result means the item dispatches without a gate.
+				const semaphore = typeof globalSemaphore === "function" ? globalSemaphore(item) : globalSemaphore;
+				if (semaphore) {
+					await semaphore.acquire();
 					try {
 						results[i] = await fn(item, i);
 					} finally {
-						globalSemaphore.release();
+						semaphore.release();
 					}
 				} else {
 					results[i] = await fn(item, i);
